@@ -1,0 +1,77 @@
+🚀 DevOps Experience Report
+Project Title: End-to-End Kubernetes Monitoring Setup with Prometheus, Loki, Tempo, and Grafana
+
+Overview
+
+As part of my DevOps experience, I successfully designed and implemented a comprehensive observability stack in Kubernetes. The project focused on enabling full monitoring coverage of a Java Spring Boot application through metrics, logs, and distributed traces. This implementation helped demonstrate strong knowledge of Kubernetes operations, monitoring tools, and CI/CD automation.
+
+
+Key Achievements
+1. Metrics Collection with Prometheus and ServiceMonitor
+
+Built a Spring Boot application and enabled Micrometer + Prometheus Actuator endpoint (/actuator/prometheus).
+Designed a Kubernetes Service to expose application metrics.
+Implemented a ServiceMonitor (CRD) to connect the application with the Prometheus Operator.
+Ensured metrics were automatically scraped by Prometheus and visualized in Grafana.
+Advantage: Enabled detailed insights into CPU, memory, latency, and request rates of the application.
+
+
+2. Centralized Logging with Loki + Promtail
+
+Deployed Loki as a log aggregation backend in Kubernetes.
+Configured Promtail to collect logs from pods and send them to Loki.
+Integrated Loki into Grafana as a data source, enabling advanced log queries (LogQL).
+Advantage: Provided centralized, searchable logs across the cluster without needing ElasticSearch, reducing infrastructure overhead.
+
+
+3. Distributed Tracing with Tempo
+
+Deployed Tempo, Grafana’s distributed tracing backend.
+Integrated it with Grafana to visualize trace spans and request flows.
+Linked traces to logs (Loki) and metrics (Prometheus), achieving a “three pillars of observability” setup.
+Advantage: Allowed root-cause analysis by following requests across services and correlating logs, traces, and metrics in one dashboard.
+
+4. Grafana as a Unified Dashboard
+
+Configured Grafana data sources for Prometheus, Loki, and Tempo.
+Provisioned dashboards automatically using Kubernetes ConfigMaps.
+Set up dashboards and alerts for system health, application latency, and error tracking.
+Advantage: A single pane of glass for developers and operators to monitor and troubleshoot the system.
+
+5. CI/CD and Automation
+
+Packaged application deployment, service, and ServiceMonitor definitions using Helm templates.
+Automated builds and deployments using GitHub Actions, which:
+  Built Docker images of the application.
+  Pushed them to Docker Hub.
+Upgraded Helm releases in Kubernetes with the new image.
+Advantage: Reduced manual steps, ensuring faster and reliable delivery of monitored applications.
+
+
+Business/Technical Value
+
+Improved application reliability through proactive monitoring and alerting.
+Simplified troubleshooting and debugging by correlating logs, metrics, and traces.
+Reduced operational cost by using Grafana’s lightweight Loki/Tempo stack instead of heavier ELK solutions.
+Enabled developer productivity by providing visibility into the application lifecycle in real time.
+
+
+Tools and Technologies
+
+Kubernetes (Helm, Deployments, Services, ConfigMaps)
+Prometheus Operator + ServiceMonitor CRD
+Grafana (Dashboards, Data Sources, Alerts)
+Loki + Promtail (centralized logging)
+Tempo (distributed tracing)
+Micrometer + Spring Boot Actuator (metrics)
+GitHub Actions (CI/CD automation)
+Docker (image building and containerization)
+
+Summary
+
+This project demonstrated my ability to:
+Design Kubernetes manifests and Helm charts.
+Implement the three pillars of observability (metrics, logs, traces).
+Integrate Prometheus, Loki, Tempo, and Grafana for a complete monitoring solution.
+Automate deployments through CI/CD pipelines.
+✅ With this setup, I proved that I can deliver production-grade observability for cloud-native applications, ensuring high system visibility and faster incident resolution.

@@ -1,0 +1,62 @@
+📌 What is deployment.yaml for?
+
+A Deployment in Kubernetes defines how your application should run inside the cluster. It manages pods, ensures the right number of replicas are running, and automatically replaces pods if they fail or when you upgrade.
+
+A deployment.yaml usually specifies:
+ 1. Container image (the application code + runtime environment)
+ 2. Ports (what your app exposes)
+ 3. Environment variables / configs
+ 4. Replicas (how many copies of your app you want)
+ 
+ 📌 Can you create a Deployment without an image?
+
+Technically, no.
+A Kubernetes Deployment needs at least one container inside its Pod spec, and every container requires an image.
+Example (minimal valid deployment):
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-hackers2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hello-hackers2
+  template:
+    metadata:
+      labels:
+        app: hello-hackers2
+    spec:
+      containers:
+        - name: hello-hackers2
+          image: nginx:latest   # must specify an image
+
+If you try to omit the image field, Kubernetes will throw an error because it has nothing to run inside the container.
+
+
+📌 Why do you need an image?
+
+The container image is what actually contains your application code, runtime (Java, Python, Node.js, etc.), and dependencies.
+For a Spring Boot app, the image typically comes from your JAR packaged with Dockerfile.
+For testing, you can use a public image like nginx, busybox, or alpine.
+Without an image, Kubernetes would just spin up an empty Pod with nothing inside — which doesn’t make sense.
+
+
+📌 When would you not need your own image?
+
+Sometimes you don’t build your own image but instead use an off-the-shelf image:
+If you just want to test connectivity → use nginx:latest.
+If you’re creating a sidecar like promtail or fluent-bit → use Grafana-provided images.
+If you’re deploying databases like MySQL, Redis, or Kafka → use vendor-provided images.
+So, the image is always required — but it doesn’t have to be your custom image.
+
+✅ Summary:
+
+ 1. A Deployment must always define a container image.
+ 2. The image is what runs inside the Pod.
+ 3. If you don’t have your own app image yet, you can use a placeholder image (nginx, busybox, etc.) just to validate the Deployment.
+
+ 4. When you want your application monitored with Prometheus/Loki/Tempo, you’ll need your own image (Spring Boot JAR packaged into Docker image) because that’s what exposes /actuator/prometheus and generates logs/traces.
+ 
+ 

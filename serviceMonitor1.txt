@@ -1,0 +1,243 @@
+📖 GUIDE NOTE: End-to-End Kubernetes Observability with Prometheus, Alertmanager, Loki, and Tempo
+
+1. 🚀 Introduction
+
+This guide walks through instrumenting and monitoring a Spring Boot app (hello-hackers2) with:
+Prometheus Operator + ServiceMonitor → Metrics
+Alertmanager → Alerts on metrics
+Loki + Promtail → Logs
+Tempo + OpenTelemetry → Traces
+
+It includes Helm templates, commands, and configuration files to make the whole process possible, even in GitOps environments where direct kubectl access is not allowed.
+
+2. 🛠️ Prerequisites
+
+Kubernetes cluster (kind, minikube, or cloud).
+Helm installed (helm version).
+kube-prometheus-stack installed in namespace monitoring.
+Grafana available for visualization.
+GitOps tool (ArgoCD/Flux) if direct terminal access is restricted.
+
+3. 📂 Project Setup (Helm Chart)
+Generate your Helm chart:
+
+......> helm create hello-hackers2
+
+Folder structure:
+hello-hackers2/
+  ├── Chart.yaml
+  ├── values.yaml
+  ├── templates/
+  │   ├── deployment.yaml
+  │   ├── service.yaml
+  │   ├── servicemonitor.yaml
+  │   ├── configmap.yaml
+
+
+4. 🏗️ Application Instrumentation (Spring Boot Example)
+pom.xml
+
+Add Micrometer Prometheus registry:
+.........> 
+<dependency>
+  <groupId>io.micrometer</groupId>
+  <artifactId>micrometer-registry-prometheus</artifactId>
+</dependency>
+
+
+application.properties:
+
+management.endpoints.web.exposure.include=prometheus
+management.endpoint.prometheus.enabled=true
+management.server.port=80
+
+This exposes /actuator/prometheus.
+
+5. 🚀 Kubernetes Deployment and Service
+templates/deployment.yaml:
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-deployment
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: {{ .Release.Name }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          ports:
+            - containerPort: 80
+
+templates/service.yaml:
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  ports:
+    - name: http-metrics
+      port: 80
+      targetPort: 80
+  selector:
+    app: {{ .Release.Name }}
+    
+
+6. 📊 ServiceMonitor for Metrics
+templates/servicemonitor.yaml:
+
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Release.Name }}-servicemonitor
+  labels:
+    release: kube-prometheus   # must match Prometheus Operator selector
+spec:
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  endpoints:
+    - port: http-metrics
+      path: /actuator/prometheus
+      interval: 30s
+      scrapeTimeout: 10s
+{{- end }}
+
+
+values.yaml:
+...........>
+image:
+  repository: myrepo/hello-hackers2
+  tag: latest
+
+serviceMonitor:
+  enabled: true
+
+7. 🔔 Alertmanager Setup
+Alertmanager comes bundled with kube-prometheus-stack.
+To add custom alerts:
+
+templates/alerting-rules.yaml:
+
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-rules
+  labels:
+    release: kube-prometheus
+spec:
+  groups:
+    - name: example.rules
+      rules:
+        - alert: HighErrorRate
+          expr: rate(http_server_requests_seconds_count{status!~"2.."}[5m]) > 5
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High error rate detected"
+
+✅ Alerts will be sent to Alertmanager, which can route to Slack, Email, etc.
+
+8. 📜 Logging with Loki
+1. Install Loki + Promtail:
+
+..........>
+helm repo add grafana https://grafana.github.io/helm-charts
+helm install loki grafana/loki-stack -n monitoring
+
+2. Promtail automatically scrapes pod logs.
+3. In Grafana → Explore → Loki → query:
+...........>
+{app="hello-hackers2"}
+
+
+9. 🌐 Distributed Tracing with Tempo
+1. Install Tempo:
+.............>
+helm install tempo grafana/tempo -n monitoring
+
+2. Add OpenTelemetry dependencies in pom.xml:
+...........>
+<dependency>
+  <groupId>io.opentelemetry</groupId>
+  <artifactId>opentelemetry-exporter-otlp</artifactId>
+  <version>1.32.0</version>
+</dependency>
+
+
+3. Configure application.properties:
+............>
+otel.exporter.otlp.endpoint=http://tempo:4317
+otel.service.name=hello-hackers2
+
+4. In Grafana → Explore → Tempo → query traces.
+
+
+10. 🔍 Verifying Prometheus Integration
+10.1. Check Prometheus Operator Selector
+
+..........>
+kubectl get prometheus -n monitoring -o yaml | grep -A10 serviceMonitorSelector
+
+Look for:
+........>
+serviceMonitorSelector:
+  matchLabels:
+    release: kube-prometheus
+
+👉 Ensure ServiceMonitor has the same label.
+10.2. Check ServiceMonitors
+
+.........>
+kubectl get servicemonitors -A
+
+
+10.3. Check Targets in Prometheus UI
+Go to Status > Targets → confirm hello-hackers2 appears as UP.
+
+11. 🧑‍💻 GitOps Workflow (No Direct kubectl)
+
+If direct cluster access is forbidden:
+Place your Helm chart in Git repo.
+Commit changes (Deployment, Service, ServiceMonitor, PrometheusRule).
+ArgoCD/Flux applies automatically → no manual kubectl apply.
+
+12. ⚡ Troubleshooting
+
+404 on /metrics → app must expose /actuator/prometheus.
+ServiceMonitor not discovered → check release: kube-prometheus label.
+Logs missing → ensure Promtail installed.
+Traces missing → verify OTLP exporter endpoint to Tempo.
+
+13. 🎯 Conclusion
+
+You now have:
+Metrics → Prometheus + ServiceMonitor
+Alerts → Alertmanager
+Logs → Loki + Promtail
+Traces → Tempo + OpenTelemetry
+Visualization → Grafana
+All fully automated via Helm templates + GitOps → compliant with enterprise rules.
+
+
+App → Service → ServiceMonitor → Prometheus → Grafana
+App logs → Promtail → Loki → Grafana
+App traces → Tempo → Grafana
+

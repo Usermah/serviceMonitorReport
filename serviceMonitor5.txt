@@ -1,0 +1,128 @@
+📘 Full Guideline: From Building an Image to Automating with CI/CD in Kubernetes
+
+1. What Happens When You Build an Image
+When you run docker build (or podman build, or kaniko inside Kubernetes), you’re simply creating a container image from your application code. This image is stored either locally or in a remote container registry like Docker Hub, ECR, or GCR. Importantly, Kubernetes does not generate a Deployment.yaml or other manifests automatically for you. Kubernetes only knows how to run containers if you explicitly describe them using manifests (YAML) or a package manager like Helm.
+So, after building and pushing the image, you still need to create Kubernetes resources such as Deployment, Service, ServiceMonitor, and optionally ConfigMap or Ingress to tell Kubernetes how to run and expose your application.
+
+
+2. The Role of Deployment.yaml
+
+The Deployment.yaml file is critical because it defines how your application image should run inside Kubernetes. It specifies things like replicas, labels, container ports, and the Docker image to use.
+For example:
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-hackers2
+  labels:
+    app: hello-hackers2
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: hello-hackers2
+  template:
+    metadata:
+      labels:
+        app: hello-hackers2
+    spec:
+      containers:
+        - name: hello-hackers2
+          image: myuser/hello-hackers2:latest
+          ports:
+            - containerPort: 80
+
+Without this, Kubernetes cannot run your image because there’s no instruction telling it what to do.
+
+
+3. Exposing the Application with a Service
+
+Once you have a deployment running, you need a Service to expose the pods to other services inside the cluster or to Prometheus for monitoring. The Service groups pods by label and provides a stable DNS name. For example:
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-hackers2
+  labels:
+    app: hello-hackers2
+spec:
+  selector:
+    app: hello-hackers2
+  ports:
+    - name: http-metrics
+      port: 80
+      targetPort: 80
+
+This makes your application accessible internally at hello-hackers2.default.svc.cluster.local:80.
+
+
+4. Adding Monitoring with ServiceMonitor
+
+Prometheus doesn’t scrape arbitrary services — it discovers them via ServiceMonitors. A ServiceMonitor resource tells Prometheus which services to scrape, on which port, and at what path. For a Spring Boot application exposing /actuator/prometheus, it would look like this:
+
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: hello-hackers2-servicemonitor
+  labels:
+    release: kube-prometheus-stack   # must match Prometheus Operator selector
+spec:
+  selector:
+    matchLabels:
+      app: hello-hackers2
+  namespaceSelector:
+    matchNames:
+      - default
+  endpoints:
+    - port: http-metrics
+      path: /actuator/prometheus
+      interval: 30s
+
+Once applied, Prometheus will discover and scrape metrics from your app automatically.
+
+
+5. Using Templates (Helm) vs. Raw YAML
+You can manage manifests in two ways:
+ 1. Raw YAML: You write Deployment, Service, ServiceMonitor, and apply them manually using kubectl apply -f <file>.
+ 2 .Helm templates: You use Chart.yaml, values.yaml, and templates/*.yaml. Here, everything is parameterized, and you run a single command:
+ 
+ ..........>
+ helm upgrade --install hello-hackers2 ./chart-dir --namespace default
+
+Helm renders the YAML from templates and applies it to the cluster. This is especially useful for teams that don’t want to directly interact with the terminal — you only manage configuration (values.yaml) while Helm handles deployment.
+
+6. Automating with CI/CD (GitHub Actions Example)
+
+Manually building images and applying manifests is not scalable. Instead, you can automate this process with a CI/CD pipeline such as GitHub Actions. The steps are:
+ 1. Code push to GitHub triggers the pipeline.
+ 2. The pipeline builds and pushes the Docker image to a registry.
+ 
+ .........>
+ - name: Build & Push Docker image
+  run: |
+    docker build -t myuser/hello-hackers2:${{ github.sha }} .
+    docker push myuser/hello-hackers2:${{ github.sha }}
+
+  3. The pipeline updates the Deployment image tag. With Helm, this is easy:
+  ...............>
+  helm upgrade --install hello-hackers2 ./chart-dir \
+  --namespace default \
+  --set image.tag=${{ github.sha }}
+  4. Kubernetes automatically rolls out the new version.
+  5. Prometheus scrapes the metrics via ServiceMonitor, Loki collects logs, Tempo captures traces, and Grafana displays everything.
+  
+  
+7. Final Architecture
+
+Deployment: Runs your app.
+Service: Exposes it internally.
+ServiceMonitor: Connects it to Prometheus for metrics.
+Loki: Collects logs from pods.
+Tempo: Captures distributed traces.
+Grafana: Central dashboard for metrics, logs, and traces.
+CI/CD pipeline: Automates build, push, and deployment whenever you push code.
+
+✅ In summary:
+Building an image does not generate Kubernetes manifests — you need to write them (or use Helm). For monitoring, you need a Service and ServiceMonitor. Helm templates allow you to avoid directly applying YAML, while GitHub Actions automates everything from build to deployment. This ensures your application is always monitored (metrics, logs, and traces) without manual intervention.
+
+

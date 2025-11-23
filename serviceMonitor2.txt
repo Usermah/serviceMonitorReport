@@ -1,0 +1,282 @@
+Using Helm Templates (GitOps-friendly, no direct kubectl apply)
+Using Direct kubectl apply (manual approach)
+I’ll weave in explanations, important commands, and only highlight essential YAML/code snippets.
+
+📖 COMPLETE GUIDE: Monitoring a Spring Boot App with Prometheus, Alertmanager, Loki, and Tempo
+
+Part 1: Using Helm Templates (GitOps / No Direct Apply)
+In many companies, engineers are not allowed to run kubectl apply directly against production clusters. Instead, everything is handled declaratively with GitOps tools such as ArgoCD or FluxCD. In such a setup, Helm templates are the best approach.
+
+We start by creating a Helm chart for our application. Run the command below to scaffold a new chart:
+.........>
+helm create hello-hackers2
+
+
+This creates a directory with Chart.yaml, values.yaml, and a templates folder where we define our Kubernetes resources such as Deployment, Service, and ServiceMonitor.
+Instrumenting the Spring Boot App
+In your pom.xml, add Micrometer’s Prometheus dependency:
+.........>
+<dependency>
+  <groupId>io.micrometer</groupId>
+  <artifactId>micrometer-registry-prometheus</artifactId>
+</dependency>
+
+Then in application.properties expose the metrics endpoint:
+.............>
+management.endpoints.web.exposure.include=prometheus
+management.endpoint.prometheus.enabled=true
+management.server.port=80
+
+
+Now the app serves metrics on /actuator/prometheus.
+Deployment and Service
+In templates/deployment.yaml we define a standard Kubernetes deployment:
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-deployment
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: {{ .Release.Name }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          ports:
+            - containerPort: 80
+
+And in templates/service.yaml:
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  ports:
+    - name: http-metrics
+      port: 80
+      targetPort: 80
+  selector:
+    app: {{ .Release.Name }}
+
+This service ensures Prometheus can scrape metrics on port 80.
+
+ServiceMonitor Template
+To let Prometheus discover our service, we create a ServiceMonitor. Instead of hardcoding, we template it in Helm:
+
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Release.Name }}-servicemonitor
+  labels:
+    release: kube-prometheus   # must match Prometheus Operator selector
+spec:
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  endpoints:
+    - port: http-metrics
+      path: /actuator/prometheus
+      interval: 30s
+      scrapeTimeout: 10s
+{{- end }}
+
+In values.yaml:
+....>
+serviceMonitor:
+  enabled: true
+
+
+This ensures the ServiceMonitor is created only if enabled.
+Alerting Rules
+Alerts can also be templatized. For example:
+
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-rules
+  labels:
+    release: kube-prometheus
+spec:
+  groups:
+    - name: example.rules
+      rules:
+        - alert: HighErrorRate
+          expr: rate(http_server_requests_seconds_count{status!~"2.."}[5m]) > 5
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High error rate detected"
+
+
+
+This alert is automatically pushed to Alertmanager.
+Logs with Loki
+
+Loki can be installed with Helm:
+...........>
+helm repo add grafana https://grafana.github.io/helm-charts
+helm install loki grafana/loki-stack -n monitoring
+
+
+Promtail ships logs automatically, and you can query them in Grafana:
+...........>
+{app="hello-hackers2"}
+
+Traces with Tempo
+Install Tempo:
+
+...........>
+helm install tempo grafana/tempo -n monitoring
+
+Configure your Spring Boot app to export traces:
+............>
+otel.exporter.otlp.endpoint=http://tempo:4317
+otel.service.name=hello-hackers2
+
+
+Grafana can now display distributed traces.
+Verification
+To ensure ServiceMonitors are being picked up by Prometheus, check the operator’s label selector:
+............>
+kubectl get prometheus -n monitoring -o yaml | grep -A10 serviceMonitorSelector
+
+
+If it contains release: kube-prometheus, then your ServiceMonitor must carry the same label. You can also check Prometheus UI → Status > Targets to see if your app is listed as UP.
+With this approach, you don’t use kubectl apply. Instead, you commit your Helm chart to Git. ArgoCD or Flux will apply it automatically to the cluster.
+
+
+
+
+Part 2: Using Direct kubectl apply
+
+If your organization allows direct access to the cluster, you don’t necessarily need Helm. You can create YAML manifests manually and apply them with kubectl apply.
+App Deployment:
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-hackers2
+  labels:
+    app: hello-hackers2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hello-hackers2
+  template:
+    metadata:
+      labels:
+        app: hello-hackers2
+    spec:
+      containers:
+        - name: hello-hackers2
+          image: myrepo/hello-hackers2:latest
+          ports:
+            - containerPort: 80
+
+Apply with:
+.........>
+kubectl apply -f deployment.yaml
+
+
+Service:
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-hackers2
+  labels:
+    app: hello-hackers2
+spec:
+  ports:
+    - name: http-metrics
+      port: 80
+      targetPort: 80
+  selector:
+    app: hello-hackers2
+
+Apply it:
+......>
+kubectl apply -f service.yaml
+
+
+ServiceMonitor:
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: hello-hackers2-servicemonitor
+  labels:
+    release: kube-prometheus
+spec:
+  selector:
+    matchLabels:
+      app: hello-hackers2
+  namespaceSelector:
+    matchNames:
+      - default
+  endpoints:
+    - port: http-metrics
+      path: /actuator/prometheus
+      interval: 30s
+      scrapeTimeout: 10s
+
+Apply with:
+...........>
+kubectl apply -f servicemonitor.yaml
+
+
+Prometheus Rules:
+
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hello-hackers2-rules
+  labels:
+    release: kube-prometheus
+spec:
+  groups:
+    - name: example.rules
+      rules:
+        - alert: HighErrorRate
+          expr: rate(http_server_requests_seconds_count{status!~"2.."}[5m]) > 5
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High error rate detected"
+
+...........>
+kubectl apply -f prometheusrule.yaml
+
+
+Loki and Tempo:
+If you don’t use Helm, you can still apply Loki and Tempo manifests directly. For example, Loki:
+..........>
+kubectl apply -f https://raw.githubusercontent.com/grafana/loki/main/production/ksonnet/loki/promtail.yaml
+
+And Tempo with:
+...........>
+kubectl apply -f https://raw.githubusercontent.com/grafana/tempo/main/operations/tempo-distributed.yaml
+
+Conclusion
+
+Both approaches achieve the same result: your app’s metrics, logs, and traces become visible in Grafana, with Prometheus scraping metrics via ServiceMonitor, Alertmanager handling alerts, Loki collecting logs, and Tempo managing traces.
+
+ 1. Use Helm templates if you work in a GitOps environment. Everything is declared once in Git, and applied automatically by ArgoCD or Flux.
+ 2. Use kubectl apply if you have direct cluster access and want to test quickly without templates.
